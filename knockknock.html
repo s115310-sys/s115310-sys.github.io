@@ -35,6 +35,22 @@
         .pixel-heart {
             position: fixed; bottom: -40px; pointer-events: none; z-index: 9990;
             animation: floatHeart 3.2s ease-out forwards;
+            filter: drop-shadow(0 0 6px rgba(255, 105, 165, 0.85));
+        }
+        .btn-wood {
+            background: linear-gradient(180deg, #5c3a21 0%, #3d2412 100%);
+            border: 2px solid #9c6f44;
+            box-shadow: 0 4px 0 #1f1108, 0 6px 14px rgba(0,0,0,0.5);
+            transition: transform 0.1s, filter 0.15s;
+        }
+        .btn-wood:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+        .btn-wood:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 #1f1108; }
+        .btn-wood:disabled { opacity: 0.45; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+    <!-- 3D 畫布容器 -->
+    <div id="canvas-container"></div>
 
     <!-- 1. 純黑打字機開場序幕 -->
     <div id="intro-overlay" class="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center p-6 text-center">
