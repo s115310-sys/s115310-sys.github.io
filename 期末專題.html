@@ -1,0 +1,980 @@
+filter: drop-shadow(0 0 6px rgba(255, 105, 165, 0.85));
+        }
+        .btn-wood {
+            background: linear-gradient(180deg, #5c3a21 0%, #3d2412 100%);
+            border: 2px solid #9c6f44;
+            box-shadow: 0 4px 0 #1f1108, 0 6px 14px rgba(0,0,0,0.5);
+            transition: transform 0.1s, filter 0.15s;
+        }
+        .btn-wood:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+        .btn-wood:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 #1f1108; }
+        .btn-wood:disabled { opacity: 0.45; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+    <!-- 3D 畫布容器 -->
+    <div id="canvas-container"></div><!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>誰在敲門？(Who's Knocking?) - 童話森林小木屋版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: #000; color: #f5efe6;
+            font-family: 'DotGothic16', 'Noto Sans TC', sans-serif;
+        }
+        #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; }
+        .window-peek-overlay {
+            background: radial-gradient(circle, rgba(10,18,30,0.05) 40%, rgba(5,8,15,0.88) 100%);
+            box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.9);
+            border: 14px solid #3b2414;
+        }
+        @keyframes knockPop {
+            0% { transform: scale(0.7) rotate(-4deg); opacity: 0; }
+            25% { transform: scale(1.15) rotate(3deg); opacity: 1; }
+            75% { transform: scale(1.0) rotate(-1deg); opacity: 1; }
+            100% { transform: scale(1.25) rotate(2deg); opacity: 0; }
+        }
+        .knock-text { animation: knockPop 1.4s ease-out forwards; }
+        @keyframes floatHeart {
+            0% { transform: translateY(0) scale(0.6) rotate(0deg); opacity: 0; }
+            15% { opacity: 1; }
+            100% { transform: translateY(-75vh) scale(1.15) rotate(18deg); opacity: 0; }
+        }
+        .pixel-heart {
+            position: fixed; bottom: -40px; pointer-events: none; z-index: 9990;
+            animation: floatHeart 3.2s ease-out forwards;
+
+    <!-- 1. 純黑打字機開場序幕 -->
+    <div id="intro-overlay" class="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center p-6 text-center">
+        <div class="max-w-xl w-full space-y-8">
+            <h1 class="text-3xl sm:text-5xl font-bold tracking-widest text-amber-200 drop-shadow-[0_0_12px_rgba(251,191,36,0.4)]">
+                誰在敲門？
+            </h1>
+            <p id="typewriter-text" class="text-lg sm:text-2xl leading-relaxed text-stone-100 min-h-[120px] tracking-wider"></p>
+            <button id="btn-enter-game" onclick="enterCabin()" class="hidden px-8 py-3.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-lg tracking-widest border-2 border-amber-300 shadow-[0_0_20px_rgba(217,119,6,0.5)] transition">
+                推開門進入小木屋
+            </button>
+        </div>
+    </div>
+
+    <!-- 2. 簡短守夜規則卡 -->
+    <div id="rules-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-[#231811] border-2 border-amber-500/80 rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <h2 class="text-2xl font-bold text-amber-300 text-center tracking-wider">守夜簡短規則</h2>
+            <ul class="space-y-2.5 text-sm sm:text-base text-stone-200 leading-relaxed">
+                <li>1. 今晚會有 <strong>5 位訪客</strong> 一位一位來敲門，只有 1 位是真正的外婆，其餘 4 位是大野狼偽裝的。</li>
+                <li>2. 點擊小木屋裡的三個擺設（<strong>老相框、舊日記、舊收音機</strong>）收集線索，每樣整局只能看一次。</li>
+                <li>3. 點擊右側的 <strong>窗戶</strong> 可往外偷看門外的人（每位訪客限看 1 次、倒數 6 秒）。</li>
+                <li>4. 透過對話與窗外觀察找出破綻，決定要 <strong>請她離開</strong> 還是 <strong>開門讓她進來</strong>。</li>
+            </ul>
+            <button onclick="startNightWatch()" class="btn-wood w-full py-3 rounded-lg text-amber-200 font-bold text-lg tracking-widest">
+                我知道了，開始守夜
+            </button>
+        </div>
+    </div>
+
+    <!-- 3. 3D 物件浮動點擊標籤 -->
+    <div id="floating-labels" class="hidden fixed inset-0 z-20 pointer-events-none">
+        <button id="lbl-photo" onclick="openClue('photo')" class="pointer-events-auto absolute bg-[#1e1510]/85 hover:bg-amber-800 border border-amber-400/70 text-amber-100 text-xs px-2.5 py-1 rounded shadow-md transition">
+            老相框
+        </button>
+        <button id="lbl-diary" onclick="openClue('diary')" class="pointer-events-auto absolute bg-[#1e1510]/85 hover:bg-amber-800 border border-amber-400/70 text-amber-100 text-xs px-2.5 py-1 rounded shadow-md transition">
+            舊日記
+        </button>
+        <button id="lbl-radio" onclick="openClue('radio')" class="pointer-events-auto absolute bg-[#1e1510]/85 hover:bg-amber-800 border border-amber-400/70 text-amber-100 text-xs px-2.5 py-1 rounded shadow-md transition">
+            舊收音機
+        </button>
+        <button id="lbl-window" onclick="openWindowPeek()" class="pointer-events-auto absolute bg-[#152236]/90 hover:bg-sky-800 border border-sky-400/80 text-sky-100 text-xs px-2.5 py-1 rounded shadow-md transition">
+            偷看窗外
+        </button>
+    </div>
+
+    <!-- 4. 頂部狀態列 -->
+    <div id="top-hud" class="hidden fixed top-3 left-3 right-3 z-30 flex items-center justify-between pointer-events-none">
+        <div class="bg-[#1b120c]/85 border border-amber-500/60 rounded-lg px-3.5 py-2 text-xs sm:text-sm text-amber-100 shadow-lg">
+            門外訪客：<span id="visitor-progress" class="font-bold text-amber-300">第 1 / 5 位</span>
+        </div>
+        <div class="bg-[#1b120c]/85 border border-stone-500/60 rounded-lg px-3 py-2 text-xs text-stone-200 shadow-lg">
+            剩餘可查線索：<span id="clue-left-count" class="text-amber-300 font-bold">3</span>/3
+        </div>
+    </div>
+
+    <!-- 5. 敲門聲視覺特效字 -->
+    <div id="knock-visual" class="hidden fixed inset-0 z-30 pointer-events-none flex items-center justify-center">
+        <div class="knock-text text-4xl sm:text-6xl font-bold text-amber-100 drop-shadow-[0_0_20px_rgba(0,0,0,0.95)] tracking-widest">
+            叩、叩、叩……
+        </div>
+    </div>
+
+    <!-- 6. 底部極簡操作按鈕列 -->
+    <div id="bottom-bar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-2.5 w-[94%] max-w-2xl">
+        <button id="btn-ask" onclick="openTalkModal()" class="btn-wood px-4 py-3 rounded-xl text-amber-100 font-bold text-sm sm:text-base flex items-center gap-2">
+            💬 隔門問問題
+        </button>
+        <button id="btn-reject" onclick="rejectVisitor()" class="btn-wood px-4 py-3 rounded-xl text-stone-200 font-bold text-sm sm:text-base flex items-center gap-2">
+            👋 請她離開
+        </button>
+        <button id="btn-open-door" onclick="openDoorForVisitor()" class="px-5 py-3 rounded-xl bg-gradient-to-b from-amber-600 to-amber-800 hover:from-amber-500 hover:to-amber-700 border-2 border-amber-300 text-white font-bold text-sm sm:text-base shadow-[0_4px_0_#3b1f07] transition">
+            🚪 開門讓她進來
+        </button>
+    </div>
+
+    <!-- 7. 線索彈窗 (單次查閱) -->
+    <div id="clue-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+        <div id="clue-card" class="bg-[#efe4d0] text-stone-900 border-4 border-[#5a3b22] rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b-2 border-[#a88a68] pb-2">
+                <h3 id="clue-title" class="text-xl font-bold text-[#3b2414]"></h3>
+                <span class="text-xs bg-red-800/15 text-red-900 px-2 py-0.5 rounded font-bold">限看一次</span>
+            </div>
+            <div id="radio-tuner-box" class="hidden space-y-3 bg-[#1e1a16] text-amber-100 p-4 rounded-lg border border-amber-700">
+                <div class="flex justify-between text-xs">
+                    <span>FM 調頻旋鈕（請調至清晰頻率）</span>
+                    <span id="radio-freq-val" class="font-bold text-amber-300">88.0 MHz</span>
+                </div>
+                <input id="radio-slider" type="range" min="88" max="108" step="0.5" value="88" class="w-full accent-amber-500 cursor-pointer" oninput="onTuneRadio(this.value)">
+                <div id="radio-signal-status" class="text-xs text-stone-400">嘶……沙沙……雜訊很重</div>
+            </div>
+            <div id="clue-body" class="text-sm sm:text-base leading-relaxed whitespace-pre-line font-medium"></div>
+            <button onclick="closeClue()" class="w-full py-2.5 rounded-lg bg-[#4a2f1b] hover:bg-[#5e3d24] text-amber-100 font-bold tracking-wider">
+                記住了，收起來
+            </button>
+        </div>
+    </div>
+
+    <!-- 8. 隔門問問題彈窗 -->
+    <div id="talk-modal" class="hidden fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+        <div class="bg-[#231811] border-2 border-amber-500/80 rounded-xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-amber-700/60 pb-2">
+                <h3 class="text-lg font-bold text-amber-300">隔著門與訪客對話</h3>
+                <button onclick="closeTalkModal()" class="text-stone-400 hover:text-white text-sm px-2 py-1">關閉</button>
+            </div>
+            <div id="dialog-log" class="bg-black/40 border border-stone-700 rounded-lg p-3 min-h-[110px] max-h-[180px] overflow-y-auto space-y-2 text-sm">
+                <div class="text-stone-400 italic">「外面的風雨好大，妳想問我什麼呢？」</div>
+            </div>
+            <div id="question-buttons" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+    </div>
+
+    <!-- 9. 窗外偷看 6 秒倒數 HUD -->
+    <div id="window-hud" class="hidden fixed inset-0 z-40 pointer-events-none window-peek-overlay flex flex-col justify-between p-5">
+        <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2 bg-black/70 border border-sky-400/70 px-3 py-1.5 rounded text-sky-200 text-sm">
+                <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
+                <span>窗外視角</span>
+            </div>
+            <div class="bg-black/70 border border-sky-400/70 px-4 py-1.5 rounded text-sky-200 text-lg font-bold">
+                剩餘：<span id="window-timer">6.0</span>s
+            </div>
+        </div>
+        <div class="text-center">
+            <div class="inline-block bg-black/75 border border-sky-400/60 px-4 py-2 rounded text-sky-100 text-xs sm:text-sm">
+                提示：仔細觀察她的雨傘顏色、拿傘的手、以及鞋底是否濕透
+            </div>
+        </div>
+    </div>
+
+    <!-- 10. 粉色愛心特效覆蓋層 (真外婆好結局) -->
+    <div id="hearts-layer" class="hidden fixed inset-0 z-[9990] pointer-events-none overflow-hidden"></div>
+
+    <!-- 11. 結局結算畫面 -->
+    <div id="ending-modal" class="hidden fixed inset-0 z-[9995] bg-black/75 flex items-center justify-center p-4">
+        <div id="ending-card" class="rounded-2xl max-w-md w-full p-6 space-y-4 text-center shadow-2xl border-2">
+            <h2 id="ending-title" class="text-3xl font-bold tracking-wider"></h2>
+            <p id="ending-desc" class="text-sm sm:text-base leading-relaxed whitespace-pre-line"></p>
+            <div id="ending-truth" class="text-xs sm:text-sm p-3 rounded-lg bg-black/35 text-left leading-relaxed whitespace-pre-line"></div>
+            <button onclick="location.reload()" class="w-full py-3 rounded-xl font-bold text-lg tracking-widest bg-amber-600 hover:bg-amber-500 text-white border-2 border-amber-300 transition">
+                再玩一夜
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 音效引擎 (Web Audio) ====================
+        let audioCtx;
+        function ensureAudio() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+        function playKnockSound() {
+            try {
+                ensureAudio();
+                [0, 0.28, 0.56].forEach(delay => {
+                    const t = audioCtx.currentTime + delay;
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(115, t);
+                    osc.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+                    gain.gain.setValueAtTime(0.45, t);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(t); osc.stop(t + 0.16);
+                });
+            } catch (e) {}
+        }
+        function playClickSound() {
+            try {
+                ensureAudio();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine'; osc.frequency.setValueAtTime(520, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.06);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.07);
+            } catch (e) {}
+        }
+
+        // ==================== 遊戲狀態與題庫 ====================
+        const state = {
+            started: false,
+            cluesRead: { photo: false, diary: false, radio: false },
+            radioTargetFreq: 98.5,
+            currentVisitorIdx: 0,
+            visitors: [],
+            inCCTV: false,
+            cctvTimeLeft: 6.0,
+            doorOpening: false,
+            endingType: null,
+            endingTimer: 0,
+            truth: {
+                umbrellaColor: '酒紅色',
+                umbrellaHex: 0x8b1e2d,
+                hand: '左手',
+                shoesWet: true
+            }
+        };
+
+        const QUESTIONS = [
+            { id: 'rain', text: '剛剛雨下很大吧？' },
+            { id: 'route', text: '妳是從哪條路過來的？' },
+            { id: 'umbrella', text: '妳的雨傘拿在哪隻手？' },
+            { id: 'snack', text: '妳有幫我帶什麼嗎？' }
+        ];
+
+        function pickRandom(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+        function generateGameData() {
+            const colors = [
+                { name: '酒紅色', hex: 0x8b1e2d },
+                { name: '墨綠色', hex: 0x1e5c3a },
+                { name: '藏青色', hex: 0x1e3a6e }
+            ];
+            const chosenColor = pickRandom(colors);
+            const chosenHand = pickRandom(['左手', '右手']);
+            const wrongColor = colors.find(c => c.name !== chosenColor.name);
+            const wrongHand = chosenHand === '左手' ? '右手' : '左手';
+
+            state.truth = {
+                umbrellaColor: chosenColor.name,
+                umbrellaHex: chosenColor.hex,
+                hand: chosenHand,
+                shoesWet: true
+            };
+            state.radioTargetFreq = pickRandom([94.5, 98.5, 101.5, 104.0]);
+
+            // 多變且自然口語的線索內容（不刻意用引號提示重點）
+            state.clueData = {
+                photo: pickRandom([
+                    {
+                        title: '老相框（泛黃拍立得）',
+                        body: `照片裡外婆站在小木屋前笑著，她習慣用${chosenHand}撐著那把${chosenColor.name}的舊傘。\n背面有她歪歪斜斜的鉛筆字：風雨再大，這把傘還是最好用。`
+                    },
+                    {
+                        title: '老相框（褪色合照）',
+                        body: `那是去年秋天拍的，外婆說她那隻${wrongHand}之前扭到不太使勁，所以出門撐${chosenColor.name}雨傘時都換成${chosenHand}拿。\n角邊貼著一張小小的紙膠帶。`
+                    }
+                ]),
+                diary: pickRandom([
+                    {
+                        title: '舊日記（隨手寫的便條）',
+                        body: `昨晚外婆打電話來，說今天傍晚要燉一鍋熱呼呼的蘋果派給我吃，叫我晚上別亂跑。\n她還順口唸了一句，這陣子膝蓋不好，晚上走西邊石板橋比較平順，東邊泥路太滑了。`
+                    },
+                    {
+                        title: '舊日記（夾在食譜裡的紙條）',
+                        body: `備忘：等外婆到了要泡熱紅茶配她帶來的蘋果派。\n外婆出門一直有個老習慣，只要是下雨天，不管路遠近都一定會穿那雙黑色舊膠鞋，而且喜歡從西邊石板橋繞過來。`
+                    }
+                ]),
+                radio: pickRandom([
+                    {
+                        title: '舊收音機（森林警衛隊廣播）',
+                        body: `……滋……各位山區住戶請注意，今晚十一點過後暴雨一直沒有停過，東邊的泥土路目前已經積水封閉，請勿通行。另外附近有大野狼出沒，牠們會學老人的聲音敲門，請多加留心……滋……`
+                    },
+                    {
+                        title: '舊收音機（深夜氣象提醒）',
+                        body: `……這裡是森林廣播網，十一點至今雨勢持續不斷，地面全濕了。提醒大家，十一點二十分起東邊小路因坍方拉起封鎖線，目前只剩西邊石板橋能走。若有人敲門，請務必確認清楚……`
+                    }
+                ])
+            };
+
+            const realGrandma = {
+                isGrandma: true,
+                umbrellaColor: chosenColor.name,
+                umbrellaHex: chosenColor.hex,
+                hand: chosenHand,
+                shoesWet: true,
+                asked: {},
+                cctvUsed: false,
+                answers: {
+                    rain: '哎呀，十一點後雨一直沒停過，外面濕答答的，我的鞋子都踩濕了，快讓我進去擦擦吧。',
+                    route: '我照平時的習慣從西邊石板橋走過來的，東邊好像封起來了，還好沒往那邊繞。',
+                    umbrella: `當然是用${chosenHand}撐這把${chosenColor.name}的傘啊，我另外一隻手拎著籃子呢。`,
+                    snack: '當然有啊，我帶了剛烤好的熱呼呼蘋果派，妳小時候最愛吃的！'
+                }
+            };
+
+            const wolves = [
+                {
+                    // 破綻：謊稱停雨／鞋子乾的
+                    isGrandma: false,
+                    umbrellaColor: chosenColor.name,
+                    umbrellaHex: chosenColor.hex,
+                    hand: chosenHand,
+                    shoesWet: false,
+                    asked: {}, cctvUsed: false,
+                    reason: '今晚十一點過後雨一直沒停，但這隻大野狼鞋底卻是乾的，而且還說雨已經停了。',
+                    answers: {
+                        rain: '沒事沒事，剛剛十一點多雨就停了，路上乾得很，一點都沒淋到呢。',
+                        route: '我走西邊石板橋過來的，那條路晚上比較好走。',
+                        umbrella: `我一直用${chosenHand}拿著這把${chosenColor.name}的傘，怕風吹翻了。`,
+                        snack: '外婆烤了妳最喜歡的蘋果派，還熱著呢，快開門讓我進去吧。'
+                    }
+                },
+                {
+                    // 破綻：拿錯雨傘顏色
+                    isGrandma: false,
+                    umbrellaColor: wrongColor.name,
+                    umbrellaHex: wrongColor.hex,
+                    hand: chosenHand,
+                    shoesWet: true,
+                    asked: {}, cctvUsed: false,
+                    reason: `老相框裡外婆拿的是${chosenColor.name}雨傘，但窗外看到這隻大野狼撐的是${wrongColor.name}雨傘。`,
+                    answers: {
+                        rain: '大得很呀，這雨下得我的鞋底都全濕透了，冷得我直發抖。',
+                        route: '從西邊石板橋繞過來的，東邊黑漆漆的我可不敢走。',
+                        umbrella: `我用${chosenHand}撐著呀，這雨傘舊歸舊，擋雨還是挺管用的。`,
+                        snack: '帶了熱騰騰的蘋果派呀，聞到香味了沒？快開門吧！'
+                    }
+                },
+                {
+                    // 破綻：拿錯慣用手
+                    isGrandma: false,
+                    umbrellaColor: chosenColor.name,
+                    umbrellaHex: chosenColor.hex,
+                    hand: wrongHand,
+                    shoesWet: true,
+                    asked: {}, cctvUsed: false,
+                    reason: `外婆習慣用${chosenHand}撐傘，但窗外看到牠是用${wrongHand}拿傘。`,
+                    answers: {
+                        rain: '一直在下呢，我的鞋子濕了一大半，外頭風呼呼地吹。',
+                        route: '走西邊那條石板橋過來的，聽說東邊路不太通了。',
+                        umbrella: `我就順手用${chosenHand}撐著呀，外婆這把${chosenColor.name}傘跟著我好幾年了。`,
+                        snack: '蘋果派啊，當然帶了，放太久要涼掉了，快開門吧。'
+                    }
+                },
+                {
+                    // 破綻：走封閉的東邊路
+                    isGrandma: false,
+                    umbrellaColor: chosenColor.name,
+                    umbrellaHex: chosenColor.hex,
+                    hand: chosenHand,
+                    shoesWet: true,
+                    asked: {}, cctvUsed: false,
+                    reason: '廣播說東邊泥土路已積水封閉，但牠說自己剛從東邊小路抄近路過來。',
+                    answers: {
+                        rain: '下個不停呀，鞋底全沾滿雨水了，妳聽這風聲多嚇人。',
+                        route: '我怕妳等太久，直接從東邊那條泥土小路抄近路過來的，一路都很順暢呢。',
+                        umbrella: `用${chosenHand}撐著${chosenColor.name}傘啊，這還用問嗎？`,
+                        snack: '帶了熱呼呼的蘋果派，還有……嗯，好多好多好吃的，快開門讓外婆看看妳！'
+                    }
+                }
+            ];
+
+            // 隨機洗牌 5 位訪客
+            state.visitors = [realGrandma, ...wolves].sort(() => Math.random() - 0.5);
+        }
+
+        // ==================== Three.js 3D 童話森林小木屋 ====================
+        let scene, camera, renderer, fireLight, doorPivot, windowGlassMat, rainSystem;
+        let visitorGroup, leftArmPivot, rightArmPivot, headGroup, leftEyeMat, rightEyeMat, mouthMesh;
+        let playerArmGroup;
+        let objPhoto, objDiary, objRadio, objWindow;
+        const mouse = { x: 0, y: 0 };
+
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0b101d);
+            scene.fog = new THREE.FogExp2(0x0b101d, 0.06);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 1.85, 3.2);
+            camera.lookAt(0, 1.5, -2.5);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            // 環境燈光
+            const ambient = new THREE.AmbientLight(0x554433, 0.7);
+            scene.add(ambient);
+
+            // 壁爐跳動暖火
+            fireLight = new THREE.PointLight(0xff7722, 2.2, 10);
+            fireLight.position.set(-2.6, 0.9, -1.6);
+            scene.add(fireLight);
+
+            // 門外月光/冷光
+            const moonLight = new THREE.DirectionalLight(0x88aaff, 0.8);
+            moonLight.position.set(0, 4, -8);
+            scene.add(moonLight);
+
+            const woodWallMat = new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.9 });
+            const logBeamMat = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.95 });
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x4a2f1d, roughness: 0.85 });
+
+            // 地板
+            const floor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.2, 10), floorMat);
+            floor.position.y = -0.1;
+            scene.add(floor);
+
+            // 紅白格紋地毯
+            const rug = new THREE.Mesh(
+                new THREE.BoxGeometry(3.2, 0.03, 2.4),
+                new THREE.MeshStandardMaterial({ color: 0x8f2929, roughness: 1 })
+            );
+            rug.position.set(0, 0.015, 0.2);
+            scene.add(rug);
+
+            // 後牆與大門洞
+            const backLeft = new THREE.Mesh(new THREE.BoxGeometry(3.6, 4.2, 0.3), woodWallMat);
+            backLeft.position.set(-2.8, 2.1, -2.8);
+            const backRight = new THREE.Mesh(new THREE.BoxGeometry(3.6, 4.2, 0.3), woodWallMat);
+            backRight.position.set(2.8, 2.1, -2.8);
+            const backTop = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.4, 0.3), woodWallMat);
+            backTop.position.set(0, 3.5, -2.8);
+            scene.add(backLeft, backRight, backTop);
+
+            // 左側與右側原木牆
+            const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 8), woodWallMat);
+            leftWall.position.set(-4.5, 2.1, 0.5);
+            const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 8), woodWallMat);
+            rightWall.position.set(4.5, 2.1, 0.5);
+            scene.add(leftWall, rightWall);
+
+            // 木屋大門 (可開啟旋轉)
+            doorPivot = new THREE.Group();
+            doorPivot.position.set(-0.95, 0, -2.75);
+            const doorMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(1.9, 2.8, 0.16),
+                new THREE.MeshStandardMaterial({ color: 0x452815, roughness: 0.9 })
+            );
+            doorMesh.position.set(0.95, 1.4, 0);
+            const knob = new THREE.Mesh(
+                new THREE.BoxGeometry(0.14, 0.14, 0.26),
+                new THREE.MeshStandardMaterial({ color: 0xd9a84e, metalness: 0.6 })
+            );
+            knob.position.set(1.68, 1.25, 0.08);
+            doorPivot.add(doorMesh, knob);
+            scene.add(doorPivot);
+
+            // 窗戶玻璃 (右後牆，可點擊往外偷看)
+            objWindow = new THREE.Group();
+            objWindow.position.set(2.5, 2.1, -2.65);
+            windowGlassMat = new THREE.MeshBasicMaterial({ color: 0x1a2640, transparent: true, opacity: 0.65 });
+            const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.3, 0.15), logBeamMat);
+            const winGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), windowGlassMat);
+            winGlass.position.set(0, 0, 0.09);
+            const winCrossH = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.07, 0.12), logBeamMat);
+            winCrossH.position.set(0, 0, 0.06);
+            const winCrossV = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.06, 0.12), logBeamMat);
+            winCrossV.position.set(0, 0, 0.06);
+            objWindow.add(winFrame, winGlass, winCrossH, winCrossV);
+            scene.add(objWindow);
+
+            // 左側石砌壁爐
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x55524f, roughness: 1 });
+            const hearth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.8, 0.8), stoneMat);
+            hearth.position.set(-3.1, 0.9, -2.2);
+            const fireBox = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.5), new THREE.MeshBasicMaterial({ color: 0xff6600 }));
+            fireBox.position.set(-3.1, 0.45, -1.9);
+            scene.add(hearth, fireBox);
+
+            // 擺設 1：牆上歪斜老相框
+            objPhoto = new THREE.Group();
+            objPhoto.position.set(-1.6, 2.1, -2.6);
+            objPhoto.rotation.z = -0.12;
+            const photoFrame = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.58, 0.08), logBeamMat);
+            const photoInner = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.42), new THREE.MeshBasicMaterial({ color: 0xcab89b }));
+            photoInner.position.z = 0.05;
+            objPhoto.add(photoFrame, photoInner);
+            scene.add(objPhoto);
+
+            // 擺設 2：木桌與舊日記
+            const table = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 1.0), logBeamMat);
+            table.position.set(1.3, 0.75, 0.1);
+            scene.add(table);
+            objDiary = new THREE.Group();
+            objDiary.position.set(1.3, 0.86, 0.15);
+            const diaryBook = new THREE.Mesh(
+                new THREE.BoxGeometry(0.46, 0.09, 0.34),
+                new THREE.MeshStandardMaterial({ color: 0x6b2727, roughness: 0.9 })
+            );
+            diaryBook.rotation.y = 0.25;
+            objDiary.add(diaryBook);
+            scene.add(objDiary);
+
+            // 擺設 3：舊收音機（拉近至大門左前方）
+            objRadio = new THREE.Group();
+            const radioStand = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.72, 0.65), logBeamMat);
+            radioStand.position.y = -0.5;
+            const radioBody = new THREE.Mesh(
+                new THREE.BoxGeometry(0.62, 0.38, 0.32),
+                new THREE.MeshStandardMaterial({ color: 0x3d2e1e, roughness: 0.7 })
+            );
+            const radioDial = new THREE.Mesh(
+                new THREE.BoxGeometry(0.28, 0.12, 0.05),
+                new THREE.MeshBasicMaterial({ color: 0xffd27d })
+            );
+            radioDial.position.set(0.1, 0.04, 0.15);
+            objRadio.add(radioStand, radioBody, radioDial);
+            objRadio.position.set(-1.35, 0.86, -0.35);
+            objRadio.rotation.y = 0.35;
+            scene.add(objRadio);
+
+            // 雨滴粒子
+            const rainGeo = new THREE.BufferGeometry();
+            const rainCount = 350;
+            const rainPos = new Float32Array(rainCount * 3);
+            for (let i = 0; i < rainCount; i++) {
+                rainPos[i * 3] = (Math.random() - 0.5) * 14;
+                rainPos[i * 3 + 1] = Math.random() * 6;
+                rainPos[i * 3 + 2] = -3.2 - Math.random() * 5;
+            }
+            rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+            rainSystem = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0x8fbaff, size: 0.06, transparent: true, opacity: 0.7 }));
+            scene.add(rainSystem);
+
+            // 玩家 3D 手臂 (開門用)
+            playerArmGroup = new THREE.Group();
+            const pArm = new THREE.Mesh(
+                new THREE.BoxGeometry(0.24, 0.24, 1.1),
+                new THREE.MeshStandardMaterial({ color: 0xe6c3a5 })
+            );
+            pArm.position.set(0.55, 1.35, 2.3);
+            playerArmGroup.add(pArm);
+            playerArmGroup.visible = false;
+            scene.add(playerArmGroup);
+
+            buildVisitorModel();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+            window.addEventListener('mousemove', e => {
+                mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+                mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            });
+        }
+
+        function buildVisitorModel() {
+            if (visitorGroup) scene.remove(visitorGroup);
+            const v = state.visitors[state.currentVisitorIdx];
+            if (!v) return;
+
+            visitorGroup = new THREE.Group();
+            visitorGroup.position.set(0, 0, -4.1);
+
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xdec0a4 });
+            const shawlMat = new THREE.MeshStandardMaterial({ color: 0x5d4a5e });
+            const skirtMat = new THREE.MeshStandardMaterial({ color: 0x3b3533 });
+            const shoeMat = new THREE.MeshStandardMaterial({ color: v.shoesWet ? 0x101828 : 0x453b34, roughness: v.shoesWet ? 0.15 : 0.95 });
+
+            // 身體與披肩
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.0, 0.45), shawlMat);
+            body.position.y = 1.25;
+            const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.65, 0.42), skirtMat);
+            skirt.position.y = 0.52;
+            const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.38), shoeMat);
+            shoeL.position.set(-0.2, 0.09, 0.05);
+            const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.38), shoeMat);
+            shoeR.position.set(0.2, 0.09, 0.05);
+            visitorGroup.add(body, skirt, shoeL, shoeR);
+
+            // 頭部與頭巾 (全員眼神完全一致正常)
+            headGroup = new THREE.Group();
+            headGroup.position.set(0, 2.02, 0);
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), skinMat);
+            const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.25, 0.62), new THREE.MeshStandardMaterial({ color: 0x7c3e3e }));
+            scarf.position.y = 0.22;
+
+            leftEyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+            rightEyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+            const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.05), leftEyeMat);
+            eyeL.position.set(-0.13, 0.03, 0.28);
+            const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.05), rightEyeMat);
+            eyeR.position.set(0.13, 0.03, 0.28);
+
+            mouthMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: 0x3b1f1f }));
+            mouthMesh.position.set(0, -0.14, 0.28);
+            headGroup.add(head, scarf, eyeL, eyeR, mouthMesh);
+            visitorGroup.add(headGroup);
+
+            // 左右手臂
+            leftArmPivot = new THREE.Group();
+            leftArmPivot.position.set(-0.48, 1.65, 0);
+            const armL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.22), shawlMat);
+            armL.position.y = -0.32;
+            leftArmPivot.add(armL);
+
+            rightArmPivot = new THREE.Group();
+            rightArmPivot.position.set(0.48, 1.65, 0);
+            const armR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.22), shawlMat);
+            armR.position.y = -0.32;
+            rightArmPivot.add(armR);
+
+            // 雨傘掛在慣用手
+            const umbGroup = new THREE.Group();
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.45, 6), new THREE.MeshStandardMaterial({ color: 0x2a1a10 }));
+            pole.position.y = 0.55;
+            const canopy = new THREE.Mesh(
+                new THREE.ConeGeometry(0.9, 0.45, 8),
+                new THREE.MeshStandardMaterial({ color: v.umbrellaHex, roughness: 0.7 })
+            );
+            canopy.position.y = 1.25;
+            umbGroup.add(pole, canopy);
+            umbGroup.position.set(0, -0.62, 0.12);
+            if (v.hand === '左手') leftArmPivot.add(umbGroup);
+            else rightArmPivot.add(umbGroup);
+
+            visitorGroup.add(leftArmPivot, rightArmPivot);
+            scene.add(visitorGroup);
+        }
+
+        // ==================== UI 互動流程 ====================
+        const introSentence = '深夜有五位訪客來臨，但妳只記得跟外婆有約……\n請當個偵探，幫真正的外婆開門，否則……';
+        let twIdx = 0;
+        function runTypewriter() {
+            const el = document.getElementById('typewriter-text');
+            if (twIdx < introSentence.length) {
+                el.innerHTML += introSentence[twIdx] === '\n' ? '<br>' : introSentence[twIdx];
+                twIdx++;
+                setTimeout(runTypewriter, 65);
+            } else {
+                document.getElementById('btn-enter-game').classList.remove('hidden');
+            }
+        }
+
+        function enterCabin() {
+            ensureAudio();
+            playClickSound();
+            document.getElementById('intro-overlay').classList.add('hidden');
+            document.getElementById('rules-modal').classList.remove('hidden');
+        }
+
+        function startNightWatch() {
+            playClickSound();
+            state.started = true;
+            document.getElementById('rules-modal').classList.add('hidden');
+            document.getElementById('top-hud').classList.remove('hidden');
+            document.getElementById('bottom-bar').classList.remove('hidden');
+            document.getElementById('floating-labels').classList.remove('hidden');
+            triggerKnock();
+        }
+
+        function triggerKnock() {
+            playKnockSound();
+            const kv = document.getElementById('knock-visual');
+            kv.classList.remove('hidden');
+            setTimeout(() => kv.classList.add('hidden'), 1400);
+            document.getElementById('visitor-progress').textContent = `第 ${state.currentVisitorIdx + 1} / 5 位`;
+        }
+
+        function openClue(key) {
+            if (state.cluesRead[key]) return;
+            playClickSound();
+            const data = state.clueData[key];
+            document.getElementById('clue-title').textContent = data.title;
+            document.getElementById('clue-modal').classList.remove('hidden');
+
+            if (key === 'radio') {
+                document.getElementById('radio-tuner-box').classList.remove('hidden');
+                document.getElementById('radio-slider').value = 88;
+                document.getElementById('radio-freq-val').textContent = '88.0 MHz';
+                document.getElementById('radio-signal-status').textContent = '嘶……沙沙……雜訊很重，請轉動旋鈕';
+                document.getElementById('clue-body').textContent = '……雜訊干擾中，聽不清楚……';
+            } else {
+                document.getElementById('radio-tuner-box').classList.add('hidden');
+                document.getElementById('clue-body').textContent = data.body;
+            }
+            state.currentOpenClue = key;
+        }
+
+        function onTuneRadio(val) {
+            const freq = parseFloat(val);
+            document.getElementById('radio-freq-val').textContent = freq.toFixed(1) + ' MHz';
+            const diff = Math.abs(freq - state.radioTargetFreq);
+            if (diff <= 1.0) {
+                document.getElementById('radio-signal-status').textContent = '訊號清晰！已接收森林廣播';
+                document.getElementById('clue-body').textContent = state.clueData.radio.body;
+            } else if (diff <= 4.0) {
+                document.getElementById('radio-signal-status').textContent = '似乎有人在說話……再微調一下';
+                document.getElementById('clue-body').textContent = '……滋滋……住戶請注意……東邊……滋……';
+            } else {
+                document.getElementById('radio-signal-status').textContent = '嘶……沙沙……雜訊很重';
+                document.getElementById('clue-body').textContent = '……雜訊干擾中，聽不清楚……';
+            }
+        }
+
+        function closeClue() {
+            if (state.currentOpenClue) {
+                state.cluesRead[state.currentOpenClue] = true;
+                state.currentOpenClue = null;
+            }
+            const left = Object.values(state.cluesRead).filter(x => !x).length;
+            document.getElementById('clue-left-count').textContent = left;
+            document.getElementById('clue-modal').classList.add('hidden');
+        }
+
+        function openWindowPeek() {
+            const v = state.visitors[state.currentVisitorIdx];
+            if (!v || v.cctvUsed || state.inCCTV || state.doorOpening) return;
+            playClickSound();
+            v.cctvUsed = true;
+            state.inCCTV = true;
+            state.cctvTimeLeft = 6.0;
+
+            document.getElementById('window-hud').classList.remove('hidden');
+            document.getElementById('bottom-bar').classList.add('hidden');
+
+            // 將窗外鏡頭直接移到屋子外面 (z = -7.6)，正對訪客正面 (z = -4.1)，完全不會被門或後牆擋住
+            camera.position.set(0.35, 1.55, -7.6);
+            camera.lookAt(0, 1.35, -4.1);
+        }
+
+        function exitWindowPeek() {
+            state.inCCTV = false;
+            document.getElementById('window-hud').classList.add('hidden');
+            document.getElementById('bottom-bar').classList.remove('hidden');
+            camera.position.set(0, 1.85, 3.2);
+            camera.lookAt(0, 1.5, -2.5);
+        }
+
+        function openTalkModal() {
+            playClickSound();
+            const v = state.visitors[state.currentVisitorIdx];
+            const btnBox = document.getElementById('question-buttons');
+            btnBox.innerHTML = QUESTIONS.map(q => `
+                <button onclick="askQuestion('${q.id}')" class="btn-wood px-3 py-2 rounded-lg text-xs sm:text-sm text-amber-100 text-left">
+                    ${q.text}
+                </button>
+            `).join('');
+            document.getElementById('talk-modal').classList.remove('hidden');
+        }
+
+        function askQuestion(qid) {
+            playClickSound();
+            const v = state.visitors[state.currentVisitorIdx];
+            const qText = QUESTIONS.find(q => q.id === qid).text;
+            const log = document.getElementById('dialog-log');
+            log.innerHTML += `<div class="text-amber-200">你：${qText}</div>`;
+            log.innerHTML += `<div class="text-stone-100 pl-2 border-l-2 border-amber-500">門外：${v.answers[qid]}</div>`;
+            log.scrollTop = log.scrollHeight;
+        }
+
+        function closeTalkModal() {
+            document.getElementById('talk-modal').classList.add('hidden');
+        }
+
+        function rejectVisitor() {
+            playClickSound();
+            if (state.currentVisitorIdx >= state.visitors.length - 1) {
+                showEnding(false, '你把五位訪客全部都趕走了……包括真正的外婆。她在暴風雨中消失在森林盡頭。');
+                return;
+            }
+            state.currentVisitorIdx++;
+            buildVisitorModel();
+            document.getElementById('dialog-log').innerHTML = `<div class="text-stone-400 italic">「外面的風雨好大，妳想問我什麼呢？」</div>`;
+            triggerKnock();
+        }
+
+        function spawnPinkHearts() {
+            const layer = document.getElementById('hearts-layer');
+            layer.classList.remove('hidden');
+            const colors = ['#ff5fa2', '#ff85b3', '#ffb3d1'];
+            for (let i = 0; i < 32; i++) {
+                setTimeout(() => {
+                    const h = document.createElement('div');
+                    h.className = 'pixel-heart';
+                    h.style.left = (8 + Math.random() * 84) + 'vw';
+                    h.style.fontSize = (24 + Math.random() * 26) + 'px';
+                    h.style.color = pickRandom(colors);
+                    h.style.animationDuration = (2.6 + Math.random() * 1.4) + 's';
+                    h.textContent = '♥';
+                    layer.appendChild(h);
+                    setTimeout(() => h.remove(), 4200);
+                }, i * 110);
+            }
+        }
+
+        function openDoorForVisitor() {
+            if (state.doorOpening) return;
+            playClickSound();
+            state.doorOpening = true;
+            state.endingTimer = 0;
+            const v = state.visitors[state.currentVisitorIdx];
+            state.endingType = v.isGrandma ? 'good' : 'bad';
+
+            document.getElementById('bottom-bar').classList.add('hidden');
+            document.getElementById('floating-labels').classList.add('hidden');
+            document.getElementById('top-hud').classList.add('hidden');
+            playerArmGroup.visible = true;
+
+            if (state.endingType === 'good') {
+                spawnPinkHearts();
+                scene.background = new THREE.Color(0x6db6ff);
+                scene.fog = new THREE.FogExp2(0x8cc9ff, 0.02);
+                windowGlassMat.color.setHex(0x8fd3ff);
+                rainSystem.visible = false;
+            } else {
+                // 無血腥心理恐怖：紅眼＋僵硬詭異微笑
+                leftEyeMat.color.setHex(0xff1a1a);
+                rightEyeMat.color.setHex(0xff1a1a);
+                mouthMesh.scale.set(2.2, 1.5, 1);
+                mouthMesh.material.color.setHex(0x0a0202);
+            }
+        }
+
+        function showEnding(isGood, customReason = null) {
+            const card = document.getElementById('ending-card');
+            const title = document.getElementById('ending-title');
+            const desc = document.getElementById('ending-desc');
+            const truth = document.getElementById('ending-truth');
+            const v = state.visitors[state.currentVisitorIdx];
+
+            if (isGood) {
+                card.className = 'bg-[#2a1f1b]/95 border-2 border-pink-300 rounded-2xl max-w-md w-full p-6 space-y-4 text-center shadow-2xl';
+                title.className = 'text-3xl font-bold tracking-wider text-pink-300';
+                title.textContent = '外婆平安進屋了！';
+                desc.textContent = '雨過天晴，溫暖的陽光灑進小木屋。\n真正的外婆張開雙臂給了妳一個大大的擁抱，滿屋子都是熱呼呼的蘋果派香氣。';
+                truth.textContent = `推理真相：她是真正的外婆！\n• 雨傘：${state.truth.umbrellaColor}（${state.truth.hand}拿）\n• 鞋底：濕透（符合十一點後未停雨）\n• 路線：西邊石板橋`;
+            } else {
+                card.className = 'bg-[#120709]/95 border-2 border-red-700 rounded-2xl max-w-md w-full p-6 space-y-4 text-center shadow-2xl';
+                title.className = 'text-3xl font-bold tracking-wider text-red-500';
+                title.textContent = '牠進來了……';
+                desc.textContent = customReason || '門外的訪客緩緩走進陰影裡。\n牠的雙眼驟然亮起深紅光芒，嘴角僵硬地上揚，歪著頭一步步逼近妳……';
+                truth.textContent = customReason
+                    ? `正確外婆特徵：${state.truth.umbrellaColor}雨傘、${state.truth.hand}拿、鞋底濕透。`
+                    : `大野狼的破綻：${v.reason}`;
+            }
+            document.getElementById('ending-modal').classList.remove('hidden');
+        }
+
+        // ==================== 標籤投影與主迴圈 ====================
+        function updateLabels() {
+            if (!state.started || state.inCCTV || state.doorOpening) {
+                document.getElementById('floating-labels').classList.add('hidden');
+                return;
+            }
+            document.getElementById('floating-labels').classList.remove('hidden');
+            const pairs = [
+                { id: 'lbl-photo', obj: objPhoto, yOff: 0.6, done: state.cluesRead.photo, text: '老相框' },
+                { id: 'lbl-diary', obj: objDiary, yOff: 0.35, done: state.cluesRead.diary, text: '舊日記' },
+                { id: 'lbl-radio', obj: objRadio, yOff: 0.48, done: state.cluesRead.radio, text: '舊收音機' },
+                { id: 'lbl-window', obj: objWindow, yOff: 0.78, done: false, text: '偷看窗外' }
+            ];
+            pairs.forEach(p => {
+                const el = document.getElementById(p.id);
+                const pos = p.obj.position.clone();
+                pos.y += p.yOff;
+                pos.project(camera);
+                const x = (pos.x * 0.5 + 0.5) * window.innerWidth;
+                const y = (-pos.y * 0.5 + 0.5) * window.innerHeight;
+                el.style.left = `${x}px`;
+                el.style.top = `${y}px`;
+                el.style.transform = 'translate(-50%, -50%)';
+                if (p.done) {
+                    el.classList.add('opacity-35', 'pointer-events-none');
+                    el.textContent = p.text + '(已看)';
+                } else {
+                    el.classList.remove('opacity-35', 'pointer-events-none');
+                    el.textContent = p.text;
+                }
+            });
+        }
+
+        let lastFrame = performance.now();
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastFrame) / 1000);
+            lastFrame = now;
+
+            // 壁爐火光跳動
+            if (fireLight) fireLight.intensity = 2.0 + Math.sin(now * 0.01) * 0.3 + Math.random() * 0.25;
+
+            // 下雨動畫
+            if (rainSystem && rainSystem.visible) {
+                const pos = rainSystem.geometry.attributes.position.array;
+                for (let i = 0; i < pos.length; i += 3) {
+                    pos[i + 1] -= 9 * dt;
+                    if (pos[i + 1] < 0) pos[i + 1] = 6;
+                }
+                rainSystem.geometry.attributes.position.needsUpdate = true;
+            }
+
+            // 窗外偷看 6 秒倒數
+            if (state.inCCTV) {
+                state.cctvTimeLeft -= dt;
+                document.getElementById('window-timer').textContent = Math.max(0, state.cctvTimeLeft).toFixed(1);
+                if (state.cctvTimeLeft <= 0) {
+                    exitWindowPeek();
+                }
+            } else if (!state.doorOpening && state.started) {
+                camera.position.x = mouse.x * 0.35;
+                camera.position.y = 1.85 + mouse.y * 0.15;
+                camera.lookAt(0, 1.45, -2.5);
+            }
+
+            // 開門雙結局動畫
+            if (state.doorOpening) {
+                state.endingTimer += dt;
+                doorPivot.rotation.y = Math.min(Math.PI * 0.58, doorPivot.rotation.y + dt * 1.4);
+                playerArmGroup.position.z = Math.max(-0.5, playerArmGroup.position.z - dt * 1.5);
+                if (state.endingTimer > 0.8 && visitorGroup.position.z < 0.8) {
+                    visitorGroup.position.z += dt * 1.9;
+                }
+                if (state.endingType === 'good' && state.endingTimer > 1.6) {
+                    leftArmPivot.rotation.x = Math.max(-1.2, leftArmPivot.rotation.x - dt * 2.0);
+                    rightArmPivot.rotation.x = Math.max(-1.2, rightArmPivot.rotation.x - dt * 2.0);
+                }
+                if (state.endingType === 'bad' && state.endingTimer > 1.4) {
+                    headGroup.rotation.z = Math.min(0.32, headGroup.rotation.z + dt * 0.5);
+                }
+                if (state.endingTimer > 3.2 && document.getElementById('ending-modal').classList.contains('hidden')) {
+                    showEnding(state.endingType === 'good');
+                }
+            }
+
+            updateLabels();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function() {
+            generateGameData();
+            init3D();
+            runTypewriter();
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
